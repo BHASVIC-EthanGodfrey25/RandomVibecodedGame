@@ -1,0 +1,100 @@
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,collection,setDoc,updateDoc,getDoc,getDocs,onSnapshot,runTransaction,writeBatch,increment,arrayUnion} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {firebaseConfig,APP_NAME} from "./firebase-config.js";
+import {DATASETS} from "./words.js";
+
+/* Firestore model
+ rooms/{code}: {hostId, phase: lobby|custom|wheel|spinning|turn|reveal|final, round, config:{rounds,secs,cat},
+   wheel:[uid remaining], usedIdx:[dataset words used], spin:{pick,list,at}, turn:{actor,word,hint,startedAt,endsAt,results:{uid:{pts,rank,t}}}}
+ rooms/{code}/players/{uid}: {name, score, joinedAt, entries:[{t,k}], locked}
+ rooms/{code}/words/{id}: {text, type:'Person'|'Object', author, used}  (custom mode pool) */
+
+const $=s=>document.querySelector(s),app=$('#app'),on=(s,e,f)=>$(s)?.addEventListener(e,f);
+const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
+let uid,code,room,players=[],unsubs=[],lastKey='',busy=0;
+const rref=()=>doc(db,'rooms',code),pref=id=>doc(db,'rooms',code,'players',id||uid),wcol=()=>collection(db,'rooms',code,'words');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=m=>{const t=$('#toast');t.textContent=m;t.className='show';setTimeout(()=>t.className='',2200)};
+const isHost=()=>room?.hostId===uid,me=()=>players.find(p=>p.id===uid);
+const name=id=>esc(players.find(p=>p.id===id)?.name||'?');
+
+// ---- fuzzy matching
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,'and').replace(/[^a-z0-9 ]/g,'').replace(/\b(the|a|an)\b/g,'').replace(/\s+/g,' ').trim();
+function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
+function match(g,w){g=norm(g);w=norm(w);if(!g)return false;return g===w||lev(g,w)<=(w.length<=4?0:w.length<=8?1:2)}
+
+// ---- room lifecycle
+function enter(c){code=c;localStorage.code=c;unsubs.forEach(u=>u());lastKey='';unsubs=[
+  onSnapshot(rref(),s=>{if(!s.exists())return leave();room=s.data();render()}),
+  onSnapshot(collection(db,'rooms',c,'players'),s=>{players=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.joinedAt-b.joinedAt);render()})]}
+function leave(){unsubs.forEach(u=>u());unsubs=[];room=null;code=null;delete localStorage.code;lastKey='';home()}
+const newPlayer=n=>({name:n,score:0,joinedAt:Date.now(),entries:[],locked:false});
+async function create(n){const c=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');code=c;
+  await setDoc(rref(),{hostId:uid,phase:'lobby',round:0,config:{rounds:3,secs:60,cat:'people'},wheel:[],usedIdx:[],spin:null,turn:null});await setDoc(pref(),newPlayer(n));enter(c)}
+async function join(n,c){c=c.toUpperCase().trim();code=c;const s=await getDoc(rref());
+  if(!s.exists()){code=null;return toast('Room not found')}
+  const m=await getDoc(pref());if(!m.exists()&&s.data().phase!=='lobby'){code=null;return toast('Game already started')}
+  m.exists()?await updateDoc(pref(),{name:n}):await setDoc(pref(),newPlayer(n));enter(c)}
+
+// ---- host actions
+const cfgSave=()=>updateDoc(rref(),{config:{rounds:+$('#rounds').value,secs:+$('#secs').value,cat:$('#cat').value}});
+const newRound=n=>updateDoc(rref(),{phase:'wheel',round:n,wheel:players.map(p=>p.id),spin:null,turn:null});
+async function start(){if(players.length<4)return toast('Need 4+ players');room.config.cat==='custom'?updateDoc(rref(),{phase:'custom'}):newRound(1)}
+async function beginCustom(){const b=writeBatch(db);players.forEach(p=>p.entries.forEach(e=>b.set(doc(wcol()),{text:e.t,type:e.k,author:p.id,used:false})));await b.commit();newRound(1)}
+function spin(){const w=room.wheel,pick=w[Math.random()*w.length|0];updateDoc(rref(),{phase:'spinning',spin:{pick,list:w,at:Date.now()},wheel:w.filter(x=>x!==pick)})}
+async function beginTurn(){const actor=room.spin.pick,c=room.config;let word,hint,idx=null;
+  if(c.cat==='custom'){const s=await getDocs(wcol());let u=s.docs.filter(d=>!d.data().used);const ok=u.filter(d=>d.data().author!==actor);u=ok.length?ok:u;const d=u[Math.random()*u.length|0];word=d.data().text;hint=d.data().type;await updateDoc(d.ref,{used:true})}
+  else{const it=DATASETS[c.cat].items,free=it.map((_,i)=>i).filter(i=>!room.usedIdx.includes(i));idx=free[Math.random()*free.length|0];word=it[idx];hint=DATASETS[c.cat].label}
+  const now=Date.now();await updateDoc(rref(),{phase:'turn',...(idx!=null?{usedIdx:arrayUnion(idx)}:{}),turn:{actor,word,hint,startedAt:now,endsAt:now+c.secs*1000,results:{}}})}
+const next=()=>room.wheel.length?updateDoc(rref(),{phase:'wheel',spin:null,turn:null}):room.round<room.config.rounds?newRound(room.round+1):updateDoc(rref(),{phase:'final'});
+async function again(){const b=writeBatch(db);(await getDocs(wcol())).forEach(d=>b.delete(d.ref));players.forEach(p=>b.update(pref(p.id),{score:0,entries:[],locked:false}));b.update(rref(),{phase:'lobby',round:0,wheel:[],usedIdx:[],spin:null,turn:null});await b.commit()}
+
+// ---- player actions
+function lock(){const w=[...document.querySelectorAll('.w')],k=[...document.querySelectorAll('.k')],e=w.map((x,i)=>({t:x.value.trim(),k:k[i].value}));if(e.some(x=>!x.t))return toast('Fill every word');updateDoc(pref(),{entries:e,locked:true})}
+async function guess(){const i=$('#g'),t=room.turn;
+  if(!match(i.value,t.word)){i.value='';i.classList.remove('shake');void i.offsetWidth;i.classList.add('shake');return}
+  const n=players.length-1;
+  await runTransaction(db,async tx=>{const r=(await tx.get(rref())).data();if(r.phase!=='turn'||r.turn.results[uid])return;
+    const rank=Object.keys(r.turn.results).length,pts=Math.max(10,Math.round(100-(Date.now()-r.turn.startedAt)/500-rank*5)),u={[`turn.results.${uid}`]:{pts,rank,t:Date.now()}};
+    if(rank+1>=n)u.phase='reveal';tx.update(rref(),u);tx.update(pref(),{score:increment(pts)})})}
+const endTurn=()=>runTransaction(db,async tx=>{if((await tx.get(rref())).data().phase==='turn')tx.update(rref(),{phase:'reveal'})}).catch(()=>{});
+
+// ---- screens
+const W=`<div class="wheel"><div class="ptr"></div><canvas id="wc" width="600" height="600"></canvas></div>`;
+const TM=`<div class="timer"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="54"/><circle id="ring" class="fg" cx="60" cy="60" r="54" stroke-dasharray="339.3" stroke-dashoffset="0"/></svg><b id="tm"></b></div>`;
+function drawWheel(list){const x=$('#wc').getContext('2d'),s=2*Math.PI/list.length,cols=['#ff4d8d','#7c5cff','#18c8b4','#ffb020','#4da3ff'];
+  list.forEach((id,i)=>{x.beginPath();x.moveTo(300,300);x.arc(300,300,296,-Math.PI/2+i*s,-Math.PI/2+(i+1)*s);x.fillStyle=cols[i%5];x.fill();x.save();x.translate(300,300);x.rotate(-Math.PI/2+(i+.5)*s);x.fillStyle='#fff';x.font='bold 34px system-ui';x.textAlign='right';x.fillText((players.find(p=>p.id===id)?.name||'?').slice(0,12),270,12);x.restore()})}
+function home(){app.innerHTML=`<h1>${APP_NAME}</h1><p class=sub>Charades. But with consequences.</p><input id=nm placeholder="Your name" maxlength=14 value="${esc(localStorage.name||'')}"><button id=cr>Create room</button><div class=card><input id=cd placeholder="ROOM CODE" maxlength=4 style="text-transform:uppercase;text-align:center"><br><br><button class=alt id=jn>Join room</button></div>`;
+  const nm=()=>{const v=$('#nm').value.trim();if(!v)return toast('Enter your name');localStorage.name=v;return v};
+  on('#cr','click',()=>{const n=nm();n&&create(n)});on('#jn','click',()=>{const n=nm();n&&join(n,$('#cd').value)})}
+const S={};
+S.lobby=()=>{const h=isHost();app.innerHTML=`<h1>${APP_NAME}</h1><p class=sub>Room code</p><div class=code>${code}</div><div id=plist class=chips></div>`+(h?`<div class=card><label>Rounds <select id=rounds>${[1,2,3,4,5,6,8,10].map(n=>`<option>${n}</option>`).join('')}</select></label><label>Guess time (seconds) <select id=secs>${[30,45,60,90,120].map(n=>`<option>${n}</option>`).join('')}</select></label><label>Words <select id=cat>${Object.entries(DATASETS).map(([k,v])=>`<option value=${k}>${v.label}</option>`).join('')}<option value=custom>Custom (players write them)</option></select></label></div><button id=go>Start game</button>`:`<div id=cfg class=card></div><p class=sub>Waiting for host…</p>`);
+  if(h){const c=room.config;$('#rounds').value=c.rounds;$('#secs').value=c.secs;$('#cat').value=c.cat;['rounds','secs','cat'].forEach(i=>on('#'+i,'change',cfgSave));on('#go','click',start)}};
+S.custom=()=>{const m=me(),n=room.config.rounds,h=isHost();
+  if(m.locked){app.innerHTML=`<h1>Locked in ✓</h1><p class=sub>Waiting for everyone…</p><div id=plist class=chips></div><button class=alt id=ed>Edit my words</button>`+(h?`<button id=bg>Begin game</button>`:'');on('#ed','click',()=>updateDoc(pref(),{locked:false}));on('#bg','click',beginCustom)}
+  else{app.innerHTML=`<h1>Your words</h1><p class=sub>Write ${n} people/things for others to act out. Keep them secret!</p>`+Array.from({length:n},(_,i)=>`<div class=ent><input class=w placeholder="Word ${i+1}" value="${esc(m.entries[i]?.t||'')}"><select class=k><option>Person</option><option ${m.entries[i]?.k==='Object'?'selected':''}>Object</option></select></div>`).join('')+`<button id=lk>Lock in</button>`;on('#lk','click',lock)}};
+S.wheel=()=>{app.innerHTML=`<h1>Round ${room.round}/${room.config.rounds}</h1><p class=sub>${room.wheel.length} left on the wheel</p>${W}`+(isHost()?`<button id=sp>SPIN</button>`:`<p class=sub>Host spins…</p>`);drawWheel(room.wheel);on('#sp','click',spin)};
+S.spinning=()=>{const l=room.spin.list,i=l.indexOf(room.spin.pick);app.innerHTML=`<h1>Round ${room.round}/${room.config.rounds}</h1>${W}<h2 id=wn></h2>`;drawWheel(l);const c=$('#wc');
+  requestAnimationFrame(()=>requestAnimationFrame(()=>c.style.transform=`rotate(${1800-(i+.5)*360/l.length}deg)`));setTimeout(()=>{const e=$('#wn');if(e)e.textContent='🎯 '+name(room.spin.pick)},3500)};
+S.turn=()=>{const t=room.turn;
+  if(t.actor===uid)app.innerHTML=`<div class="card word"><small>ACT IT OUT — no talking!</small><h1>${esc(t.word)}</h1><span class=tag>${esc(t.hint)}</span></div>${TM}<p id=cnt></p><p class=rules>🤫 No words · No sounds · No spelling in the air</p>`;
+  else if(t.results[uid])app.innerHTML=`<h1 class=good>✅ Correct! +${t.results[uid].pts}</h1>${TM}<p id=cnt></p>`;
+  else{app.innerHTML=`<p>${name(t.actor)} is acting!</p><div><span class=tag>${esc(t.hint)}</span></div>${TM}<p id=cnt></p><input id=g placeholder="Type your guess" autocomplete=off autocapitalize=off autocorrect=off><button id=gb>Guess</button><p class=rules>🤫 No words · No sounds</p>`;on('#gb','click',guess);on('#g','keydown',e=>e.key==='Enter'&&guess());$('#g').focus()}};
+S.reveal=()=>{const t=room.turn,rs=Object.entries(t.results).sort((a,b)=>b[1].pts-a[1].pts),miss=players.filter(p=>p.id!==t.actor&&!t.results[p.id]);
+  app.innerHTML=`<p class=sub>${name(t.actor)} was acting</p><div class="card word"><h1>${esc(t.word)}</h1></div>`+(rs.length?`<div class=card><b class=good>Got it</b>${rs.map(([id,r])=>`<div class=row><span>${name(id)}</span><span>+${r.pts}</span></div>`).join('')}</div>`:'')+(miss.length?`<div class=card><b class=bad>🍺 Drink!</b>${miss.map(p=>`<div class=row><span>${esc(p.name)}</span><span>🍺</span></div>`).join('')}</div>`:'<p>Everyone got it! 🎉</p>')+(isHost()?`<button id=nx>Continue</button>`:`<p class=sub>Waiting for host…</p>`);on('#nx','click',next)};
+S.final=()=>{const s=[...players].sort((a,b)=>b.score-a.score),k=Math.max(1,Math.round(s.length/4)),bot=s.slice(-k).map(p=>p.id);
+  app.innerHTML=`<h1>🏆 ${esc(s[0].name)} wins!</h1><div class=card>${s.map((p,i)=>`<div class=row><span>${i+1}. ${esc(p.name)}</span><span>${p.score}${bot.includes(p.id)?' 🥃':''}</span></div>`).join('')}</div><div class=card><b class=bad>🥃 Take a shot:</b> ${bot.map(name).join(', ')}</div>`+(isHost()?`<button id=ag>New game</button>`:'');on('#ag','click',again)};
+
+function render(){if(!room||!players.length||!me())return;const t=room.turn,key=[room.phase,room.round,room.spin?.at,t?.startedAt,me().locked,t?.results?.[uid]?1:0].join();if(key!==lastKey){lastKey=key;S[room.phase]()}tick()}
+function tick(){if(!room)return;const now=Date.now(),t=room.turn,c=room.config;
+  const pl=$('#plist');if(pl)pl.innerHTML=players.map(p=>`<span>${esc(p.name)}${room.phase==='custom'&&p.locked?' ✓':''}${p.id===room.hostId?' 👑':''}</span>`).join('');
+  const cf=$('#cfg');if(cf)cf.textContent=`${c.rounds} rounds · ${c.secs}s guesses · ${c.cat==='custom'?'Custom words':DATASETS[c.cat].label}`;
+  const bg=$('#bg');if(bg)bg.disabled=!players.every(p=>p.locked);
+  if(room.phase==='turn'&&t){const left=Math.max(0,t.endsAt-now);if($('#tm'))$('#tm').textContent=Math.ceil(left/1000);if($('#ring'))$('#ring').setAttribute('stroke-dashoffset',339.3*(1-left/(c.secs*1000)));
+    const k=$('#cnt');if(k)k.textContent=`${Object.keys(t.results).length} of ${players.length-1} guessed`;if(!left&&!busy){busy=1;endTurn().finally(()=>busy=0)}}
+  if(room.phase==='spinning'&&isHost()&&now>room.spin.at+3800&&!busy){busy=1;beginTurn().finally(()=>busy=0)}}
+setInterval(tick,250);
+
+signInAnonymously(auth).then(u=>{uid=u.user.uid;if(!localStorage.code)return home();code=localStorage.code;getDoc(pref()).then(s=>s.exists()?enter(code):leave())}).catch(e=>{app.textContent='Firebase error: '+e.message});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
