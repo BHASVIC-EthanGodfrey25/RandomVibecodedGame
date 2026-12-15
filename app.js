@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,addDoc,setDoc,updateDoc,getDoc,getDocs,onSnapshot,runTransaction,writeBatch,increment,arrayUnion} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,collection,addDoc,setDoc,updateDoc,getDoc,getDocs,onSnapshot,runTransaction,writeBatch,increment,arrayUnion,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {firebaseConfig,APP_NAME} from "./firebase-config.js";
 import {DATASETS} from "./words.js";
 
@@ -11,7 +11,7 @@ import {DATASETS} from "./words.js";
  rooms/{code}/words/{id}: {text, type:'Person'|'Object', author, used}  (custom mode pool) */
 
 const $=s=>document.querySelector(s),app=$('#app'),on=(s,e,f)=>$(s)?.addEventListener(e,f);
-const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
+let off=0,offOK=0,tsN='';const sn=()=>new Date().getTime()+off;const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
 let uid,code,room,players=[],unsubs=[],lastKey='',busy=0,lastSec=-1,buzzed=0,hoBusy=0;
 const rref=()=>doc(db,'rooms',code),pref=id=>doc(db,'rooms',code,'players',id||uid),wcol=()=>collection(db,'rooms',code,'words');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -30,7 +30,7 @@ const PUN=()=>room.config.pen==='dares'?['Sing 10s','10 push-ups','Silly voice',
 const PW=()=>({drinks:{h:'🍺 Drink!',i:'🍺',a:'takes a shot',f:'🥃 Take a shot:'},dares:{h:'😈 Dare: '+DARES[(room.turn?.startedAt||0)%DARES.length],i:'😈',a:'does a dare',f:'😈 Final dare for:'},points:{h:'😬 No points',i:'😬',a:'gets nothing',f:'😬 Bottom of the table:'}})[room.config.pen||'drinks'];
 const seenR={},seenG={};let lastR=0,hw={},hm;
 function floatE(e){const i=document.createElement('i');i.className='fe';i.textContent=e;i.style.left=(10+Math.random()*80)+'vw';document.body.append(i);setTimeout(()=>i.remove(),2500)}
-const react=e=>{if(Date.now()-lastR<600)return;lastR=Date.now();seenR[uid]=lastR;updateDoc(pref(),{react:{e,at:lastR}});floatE(e)};
+const react=e=>{if(sn()-lastR<600)return;lastR=sn();seenR[uid]=lastR;updateDoc(pref(),{react:{e,at:lastR}});floatE(e)};
 const GL=s=>s.docChanges().forEach(async ch=>{const d=ch.doc.data(),t=room?.turn;if(!t||d.turn!==t.startedAt)return;
   if(d.by===uid&&d.ok===true&&!seenG[ch.doc.id]){seenG[ch.doc.id]=1;score()}
   if(d.by===uid&&d.ok===false&&!seenG[ch.doc.id]){seenG[ch.doc.id]=1;buzz([40,30,40]);const i=$('#g');if(i){i.classList.remove('shake');void i.offsetWidth;i.classList.add('shake')}}
@@ -40,7 +40,7 @@ const aw=()=>{const P=players,A=[],fast=P.filter(p=>p.st?.bt).sort((a,b)=>a.st.b
 async function shareCard(s,A){const c=document.createElement('canvas');c.width=900;c.height=340+s.length*90+A.length*70;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,900,c.height);g.addColorStop(0,'#2a1a6e');g.addColorStop(1,'#ff4d8d');x.fillStyle=g;x.fillRect(0,0,900,c.height);x.fillStyle='#fff';x.textAlign='center';x.font='bold 64px system-ui';x.fillText(APP_NAME,450,100);x.font='bold 44px system-ui';x.fillText('🏆 '+s[0].name+' wins!',450,180);x.font='40px system-ui';let y=270;s.forEach((p,i)=>{x.textAlign='left';x.fillText((i+1)+'. '+p.name,70,y);x.textAlign='right';x.fillText(p.score,830,y);y+=90});x.textAlign='left';y+=20;x.font='32px system-ui';A.forEach(a=>{x.fillText(a[0]+' '+a[1]+' ('+a[2]+')',70,y);y+=70});
   c.toBlob(async b=>{const f=new File([b],'results.png',{type:'image/png'});try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f],title:APP_NAME});else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='results.png';a.click()}}catch{}})}
 // ---- presence
-const alive=p=>Date.now()-(p.seen||p.joinedAt)<15000,gs=id=>{const t=room?.turn;return t&&id!==t.actor&&(!t.team||t.team.includes(id))},needed=()=>players.filter(p=>gs(p.id)&&alive(p)).length;
+const alive=p=>sn()-(p.seen||p.joinedAt)<25000,gs=id=>{const t=room?.turn;return t&&id!==t.actor&&(!t.team||t.team.includes(id))},needed=()=>players.filter(p=>gs(p.id)&&alive(p)).length;
 // ---- sound (Web Audio, no files)
 let ac,muted=localStorage.mute==='1';
 const snd=(f,d=.12,ty='sine',v=.15,at=0)=>{if(muted||!ac)return;try{const o=ac.createOscillator(),g=ac.createGain(),t0=ac.currentTime+at;o.type=ty;o.frequency.setValueAtTime(f,t0);g.gain.setValueAtTime(v,t0);g.gain.exponentialRampToValueAtTime(.001,t0+d);o.connect(g);g.connect(ac.destination);o.start(t0);o.stop(t0+d)}catch{}};
@@ -58,12 +58,12 @@ function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1
 function match(g,w){g=norm(g);w=norm(w);if(!g)return false;return g===w||lev(g,w)<=(w.length<=4?0:w.length<=8?1:2)}
 
 // ---- room lifecycle
-function enter(c){document.body.classList.add('inroom');code=c;localStorage.code=c;unsubs.forEach(u=>u());lastKey='';unsubs=[
+function enter(c){document.body.classList.add('inroom');code=c;offOK=0;tsN=Math.random().toString(36).slice(2);updateDoc(pref(),{ts:serverTimestamp(),tsn:tsN}).catch(()=>{});localStorage.code=c;unsubs.forEach(u=>u());lastKey='';unsubs=[
   onSnapshot(rref(),s=>{if(!s.exists())return leave();room=s.data();render()}),
-  onSnapshot(collection(db,'rooms',c,'players'),s=>{players=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.joinedAt-b.joinedAt);players.forEach(p=>{if(p.react&&p.react.at>(seenR[p.id]||0)){seenR[p.id]=p.react.at;if(Date.now()-p.react.at<4000&&p.id!==uid)floatE(p.react.e)}});render()}),onSnapshot(collection(db,'rooms',c,'guesses'),GL)]}
+  onSnapshot(collection(db,'rooms',c,'players'),s=>{players=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.joinedAt-b.joinedAt);const mp=players.find(p=>p.id===uid);if(mp&&mp.tsn===tsN&&mp.ts&&mp.ts.toMillis&&!offOK){off=mp.ts.toMillis()-new Date().getTime();offOK=1}players.forEach(p=>{if(p.react&&p.react.at>(seenR[p.id]||0)){seenR[p.id]=p.react.at;if(sn()-p.react.at<4000&&p.id!==uid)floatE(p.react.e)}});render()}),onSnapshot(collection(db,'rooms',c,'guesses'),GL)]}
 function leave(){document.body.classList.remove('inroom');unsubs.forEach(u=>u());unsubs=[];room=null;code=null;delete localStorage.code;lastKey='';home()}
-const newPlayer=n=>({name:n,score:0,joinedAt:Date.now(),entries:[],locked:false});
-async function create(n,mode='charades'){const c=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');code=c;
+const newPlayer=n=>({name:n,score:0,joinedAt:sn(),entries:[],locked:false});
+async function create(n,mode='charades'){let c;for(let k=0;k<6;k++){c=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');if(!(await getDoc(doc(db,'rooms',c))).exists())break}code=c;
   await setDoc(rref(),{hostId:uid,mode,phase:'lobby',round:0,config:{rounds:3,secs:60,cat:'mix',packs:Object.keys(DATASETS)},wheel:[],usedIdx:[],spin:null,turn:null});await setDoc(pref(),newPlayer(n));enter(c)}
 async function join(n,c){c=c.toUpperCase().trim();code=c;const s=await getDoc(rref());
   if(!s.exists()){code=null;return toast('Room not found')}
@@ -75,22 +75,22 @@ const cfgSave=()=>{const cat=$('#cat').value;$('#packs').style.display=cat==='mi
 const newRound=n=>{const pm=room.mode==='pairs';let teams=room.teams||null;if(pm&&n===1){const ids=players.map(p=>p.id).sort(()=>Math.random()-.5);teams={};ids.forEach((id,i)=>{const k='t'+Math.min(i>>1,(ids.length>>1)-1);(teams[k]=teams[k]||[]).push(id)})}return updateDoc(rref(),{phase:'wheel',round:n,teams,wheel:pm?Object.keys(teams):players.map(p=>p.id),spin:null,turn:null})};
 async function start(){if(players.length<4)return toast('Need 4+ players');const c=room.config;if(c.cat==='mix'&&!(c.packs||[]).length)return toast('Pick a pack');if(c.cat==='paste'&&(c.list||[]).length<c.rounds*players.length)return toast('Need '+c.rounds*players.length+' words');room.config.cat==='custom'?updateDoc(rref(),{phase:'custom'}):newRound(1)}
 async function beginCustom(){const b=writeBatch(db);players.forEach(p=>p.entries.forEach(e=>b.set(doc(wcol()),{text:e.t,type:e.k,author:p.id,used:false})));await b.commit();newRound(1)}
-function spin(){const w=room.wheel,pick=w[Math.random()*w.length|0];updateDoc(rref(),{phase:'spinning',spin:{pick,list:w,at:Date.now()},wheel:w.filter(x=>x!==pick)})}
+function spin(){const w=room.wheel,pick=w[Math.random()*w.length|0];updateDoc(rref(),{phase:'spinning',spin:{pick,list:w,at:sn()},wheel:w.filter(x=>x!==pick)})}
 async function beginTurn(){const pick=room.spin.pick,team=room.teams?.[pick],actor=team?team[Math.random()*team.length|0]:pick,c=room.config;let word,hint,idx=null;
-  if(c.cat==='custom'){const s=await getDocs(wcol());let u=s.docs.filter(d=>!d.data().used);const ok=u.filter(d=>d.data().author!==actor);u=ok.length?ok:u;const d=u[Math.random()*u.length|0];word=d.data().text;hint=d.data().type;await updateDoc(d.ref,{used:true})}
+  if(c.cat==='custom'){const s=await getDocs(wcol());let u=s.docs.filter(d=>!d.data().used);const ok=u.filter(d=>d.data().author!==actor);u=ok.length?ok:u;const d=u[Math.random()*u.length|0];if(d){word=d.data().text;hint=d.data().type;await updateDoc(d.ref,{used:true})}else{const it=pool({cat:'mix',packs:Object.keys(DATASETS)}),x=it[Math.random()*it.length|0];word=x.w;hint=x.h}}
   else{const it=pool(c),f0=it.map((_,i)=>i).filter(i=>!room.usedIdx.includes(i)),free=f0.length?f0:it.map((_,i)=>i);idx=free[Math.random()*free.length|0];word=it[idx].w;hint=it[idx].h}
-  const now=Date.now();if(c.hide)await setDoc(doc(db,'rooms',code,'secret',actor),{word,at:now});await updateDoc(rref(),{phase:'turn',...(idx!=null?{usedIdx:arrayUnion(idx)}:{}),turn:{actor,team:team||null,word:c.hide?null:word,twist:(c.twists&&Math.random()<.3)?Math.random()*TW.length|0:null,hint,startedAt:now,endsAt:now+c.secs*1000,results:{}}})}
+  const now=sn();if(c.hide)await setDoc(doc(db,'rooms',code,'secret',actor),{word,at:now});await updateDoc(rref(),{phase:'turn',...(idx!=null?{usedIdx:arrayUnion(idx)}:{}),turn:{actor,team:team||null,word:c.hide?null:word,twist:(c.twists&&Math.random()<.3)?Math.random()*TW.length|0:null,hint,startedAt:now,endsAt:now+c.secs*1000,results:{}}})}
 const next=()=>room.wheel.length?updateDoc(rref(),{phase:'wheel',spin:null,turn:null}):room.round<room.config.rounds?newRound(room.round+1):updateDoc(rref(),{phase:'final'});
 async function again(){const b=writeBatch(db);(await getDocs(wcol())).forEach(d=>b.delete(d.ref));(await getDocs(collection(db,'rooms',code,'guesses'))).forEach(d=>b.delete(d.ref));players.forEach(p=>b.update(pref(p.id),{score:0,st:{},react:null,entries:[],locked:false}));b.update(rref(),{phase:'lobby',pw:null,fire:null,teams:null,round:0,wheel:[],usedIdx:[],spin:null,turn:null});await b.commit()}
 
 // ---- player actions
 function lock(){const w=[...document.querySelectorAll('.w')],k=[...document.querySelectorAll('.k')],e=w.map((x,i)=>({t:x.value.trim(),k:k[i].value}));if(e.some(x=>!x.t))return toast('Fill every word');updateDoc(pref(),{entries:e,locked:true})}
-async function guess(){const i=$('#g'),t=room.turn;if(room.config.hide){const tx=i.value.trim();i.value='';if(tx)addDoc(collection(db,'rooms',code,'guesses'),{by:uid,text:tx,turn:t.startedAt,at:Date.now()});return}
+async function guess(){const i=$('#g'),t=room.turn;if(room.config.hide){const tx=i.value.trim();i.value='';if(tx)addDoc(collection(db,'rooms',code,'guesses'),{by:uid,text:tx,turn:t.startedAt,at:sn()});return}
   if(!match(i.value,t.word)){buzz([40,30,40]);i.value='';i.classList.remove('shake');void i.offsetWidth;i.classList.add('shake');return}
   return score()}async function score(){const n=Math.max(1,needed());
   await runTransaction(db,async tx=>{const r=(await tx.get(rref())).data();if(r.phase!=='turn'||r.turn.results[uid])return;
-    const pd=(await tx.get(pref())).data(),rank=Object.keys(r.turn.results).length,pts=Math.max(100,Math.round(1000-(Date.now()-r.turn.startedAt)/50-rank*50))*(r.turn.twist===2?2:1),u={[`turn.results.${uid}`]:{pts,rank,t:Date.now()}};
-    if(rank+1>=n)u.phase='reveal';tx.update(rref(),u);tx.update(pref(),{score:increment(pts),'st.g':increment(1),'st.bt':Math.min(pd.st?.bt??1e9,Date.now()-r.turn.startedAt),...(rank===0?{'st.f':increment(1)}:{})});tx.update(pref(r.turn.actor),{'st.a':increment(1),...(r.turn.team?{score:increment(pts)}:{})})});buzz([50,40,50,40,150]);SFX.ding();confetti(30)}
+    const pd=(await tx.get(pref())).data(),rank=Object.keys(r.turn.results).length,pts=Math.max(100,Math.round(1000-(sn()-r.turn.startedAt)/50-rank*50))*(r.turn.twist===2?2:1),u={[`turn.results.${uid}`]:{pts,rank,t:sn()}};
+    if(rank+1>=n)u.phase='reveal';tx.update(rref(),u);tx.update(pref(),{score:increment(pts),'st.g':increment(1),'st.bt':Math.min(pd.st?.bt??1e9,sn()-r.turn.startedAt),...(rank===0?{'st.f':increment(1)}:{})});tx.update(pref(r.turn.actor),{'st.a':increment(1),...(r.turn.team?{score:increment(pts)}:{})})});buzz([50,40,50,40,150]);SFX.ding();confetti(30)}
 const endTurn=()=>runTransaction(db,async tx=>{const r=(await tx.get(rref())).data();if(r.phase!=='turn')return;const t=r.turn,rs=t.results||{},miss=players.filter(p=>p.id!==t.actor&&(!t.team||t.team.includes(p.id))&&!rs[p.id]).map(p=>p.id);if(!Object.keys(rs).length)miss.push(t.actor);miss.forEach(id=>tx.update(pref(id),{'st.d':increment(1)}));tx.update(rref(),{phase:'reveal'})}).catch(()=>{});
 
 // ---- screens
@@ -118,7 +118,7 @@ S.reveal=()=>{if(gs(uid)&&!room.turn.results[uid])buzz([120,60,120,60,300]);SFX.
   app.innerHTML=(rs.length?'':`<div class=card><b class=bad>${PW().i} Nobody got it! ${name(t.actor)} ${PW().a}</b></div>`)+`<p class=sub>${name(t.actor)} was acting</p><div class="card word"><h1>${esc(t.word||'…')}</h1></div>`+(rs.length?`<div class=card><b class=good>Got it</b>${rs.map(([id,r])=>`<div class=row><span>${name(id)}</span><span>+${r.pts}</span></div>`).join('')}</div>`:'')+(miss.length?`<div class=card><b class=bad>${PW().h}</b>${miss.map(p=>`<div class=row><span>${esc(p.name)}</span><span>${PW().i}</span></div>`).join('')}</div>`:'<p>Everyone got it! 🎉</p>')+(isHost()?`<button id=nx>Continue</button>`:`<p class=sub>Waiting for host…</p>`);on('#nx','click',next);if(t.twist!=null)app.insertAdjacentHTML('afterbegin',`<div class=twist>${TW[t.twist]}</div>`);if(t.actor===uid&&!t.word&&hm)updateDoc(rref(),{'turn.word':hm})};
 S.final=()=>{const s=[...players].sort((a,b)=>b.score-a.score),k=Math.max(1,Math.round(s.length*[0,.15,.25,.4][room.config.inten||2])),cut=s[s.length-k].score,bot=s.filter(p=>p.score<=cut&&cut<s[0].score).map(p=>p.id),pen=room.config.pen!=='points',L2=PUN(),A=aw();
   app.innerHTML=`<h1>🏆 ${esc(s[0].name)} wins!</h1><div class=card>${s.map((p,i)=>`<div class=row><span>${['🥇','🥈','🥉'][i]||(i+1)+'.'} ${esc(p.name)}</span><span>${p.score}${bot.includes(p.id)&&pen?' '+PW().i:''}</span></div>`).join('')}</div><div class=card>${A.map(a=>`<div class=row><span>${a[0]}</span><span>${esc(a[1])} · ${a[2]}</span></div>`).join('')||'<small>No awards this time</small>'}</div><div class=card><b class=bad>${PW().f}</b> ${bot.map(name).join(', ')||'nobody, perfect tie!'}</div>`+(pen&&bot.length?(room.pw?W+`<h2 id=pr></h2>`:isHost()?`<button class=alt id=pwb>🎡 Spin the punishment wheel</button>`:''):'')+`<button class=alt id=sh>📤 Share results</button>`+(isHost()?`<button id=ag>New game</button>`:'');
-  on('#ag','click',again);on('#sh','click',()=>shareCard(s,A));on('#pwb','click',()=>updateDoc(rref(),{pw:{at:Date.now(),i:Math.random()*L2.length|0}}));
+  on('#ag','click',again);on('#sh','click',()=>shareCard(s,A));on('#pwb','click',()=>updateDoc(rref(),{pw:{at:sn(),i:Math.random()*L2.length|0}}));
   if(room.pw&&$('#wc')){const c2=$('#wc');drawWheel(L2,x=>x);requestAnimationFrame(()=>requestAnimationFrame(()=>c2.style.transform=`rotate(${1800-(room.pw.i+.5)*360/L2.length}deg)`));setTimeout(()=>{const e=$('#pr');if(e)e.textContent='🎯 '+L2[room.pw.i];buzz([200,100,300])},3500)}
   else{confetti(80);buzz([200,100,200,100,400]);SFX.win()}};
 
@@ -129,15 +129,15 @@ S.fl=()=>{const h=isHost();app.innerHTML=`<h1>🔥 Ring of Fire</h1><p class=sub
 S.fire=()=>{const f=room.fire,cur=f.order[f.turn%f.order.length],my=cur===uid,c=f.card,k=c&&c.slice(0,-1);if(c)buzz(60);if(f.over){buzz([200,100,400]);SFX.drink()}else if(my)buzz(30);
   app.innerHTML=`<p class=sub>Card ${f.i} of 52 · 👑 ${f.kings}/4 kings</p>`+(c?`<div class="card word"><div class="pcard ${'♥♦'.includes(c.slice(-1))?'red':''}">${esc(c)}</div><h2>${RULES[k][0]}</h2><p>${RULES[k][1]}</p></div>`:`<div class=card><p>Ready? The first draw starts the game.</p></div>`)+(f.over?`<h2 class=bad>💀 ${name(f.by)} drew the 4th King. Drink the King's cup!</h2>`+(isHost()?`<button id=ag>Back to lobby</button>`:''):`<p>${my?'🔥 Your turn!':name(cur)+"'s turn"}</p>`+(my?`<button id=dr>Draw a card</button>`:isHost()?`<button class=alt id=dr>Draw for ${name(cur)}</button>`:''))+`<button class=alt id=gd>📖 Rules guide</button>`;on('#dr','click',draw);on('#gd','click',showGuide);on('#ag','click',again)};
 function render(){if(!room||!players.length||!me())return;const t=room.turn,key=[room.phase,room.round,room.spin?.at,t?.startedAt,me().locked,t?.results?.[uid]?1:0,room.fire?.i,room.fire?.over,t?.word?1:0,room.pw?.at].join();if(room.phase==='turn'&&t.startedAt!==buzzed){buzzed=t.startedAt;lastSec=-1;buzz(t.actor===uid?[250,80,250]:120);SFX.start()}if(key!==lastKey){lastKey=key;S[room.phase]()}tick()}
-function tick(){if(!room)return;const now=Date.now(),t=room.turn,c=room.config;
-  if(room.hostId!==uid&&!hoBusy){const h=players.find(p=>p.id===room.hostId);if(!h||!alive(h)){const nx=players.find(alive);if(nx&&nx.id===uid){hoBusy=1;runTransaction(db,async tx=>{const r=(await tx.get(rref())).data(),hs=(await tx.get(pref(r.hostId))).data();if(hs&&Date.now()-(hs.seen||hs.joinedAt)<15000)return;tx.update(rref(),{hostId:uid})}).catch(()=>{}).finally(()=>hoBusy=0)}}}
-  const pl=$('#plist');if(pl)pl.innerHTML=players.map(p=>`<span style="opacity:${alive(p)?1:.4}"><i class=av style="background:hsl(${hue(p.id)} 70% 55%)">${esc(p.name[0]||'?').toUpperCase()}</i>${esc(p.name)}${room.phase==='custom'&&p.locked?' ✓':''}${p.id===room.hostId?' 👑':''}</span>`).join('');
+function tick(){if(!room)return;const now=sn(),t=room.turn,c=room.config;
+  if(room.hostId!==uid&&!hoBusy){const h=players.find(p=>p.id===room.hostId);if(!h||!alive(h)){const nx=players.find(alive);if(nx&&nx.id===uid){hoBusy=1;runTransaction(db,async tx=>{const r=(await tx.get(rref())).data(),hs=(await tx.get(pref(r.hostId))).data();if(hs&&sn()-(hs.seen||hs.joinedAt)<25000)return;tx.update(rref(),{hostId:uid})}).catch(()=>{}).finally(()=>hoBusy=0)}}}
+  const pl=$('#plist');if(pl){const h=players.map(p=>`<span style="opacity:${alive(p)?1:.4}"><i class=av style="background:hsl(${hue(p.id)} 70% 55%)">${esc(p.name[0]||'?').toUpperCase()}</i>${esc(p.name)}${room.phase==='custom'&&p.locked?' ✓':''}${p.id===room.hostId?' 👑':''}</span>`).join('');if(pl.dataset.h!==h){pl.dataset.h=h;pl.innerHTML=h}}
   const cf=$('#cfg');if(cf)cf.textContent=`${c.rounds} rounds · ${c.secs}s guesses · ${c.cat==='custom'?'Custom words':c.cat==='paste'?'Own list':(c.packs||[c.cat]).map(k=>DATASETS[k]?.label).join(' + ')}`;
   const bg=$('#bg');if(bg)bg.disabled=!players.every(p=>p.locked);
   if(room.phase==='turn'&&t){const left=Math.max(0,t.endsAt-now);if($('#tm'))$('#tm').textContent=Math.ceil(left/1000);if($('#ring'))$('#ring').setAttribute('stroke-dashoffset',339.3*(1-left/(c.secs*1000)));
     const sec=Math.ceil(left/1000);$('.timer')?.classList.toggle('urgent',sec<=5&&sec>0);if(sec>0&&sec<=5&&sec!==lastSec){lastSec=sec;buzz(40);SFX.tick()}if(!left&&lastSec!==0){lastSec=0;buzz(300);SFX.end()}const k=$('#cnt');if(k)k.textContent=`${Object.keys(t.results).length} of ${needed()} guessed`;if((!left||(needed()>0&&Object.keys(t.results).length>=needed()))&&!busy){busy=1;endTurn().finally(()=>busy=0)}}
   if(room.phase==='spinning'&&isHost()&&now>room.spin.at+3800&&!busy){busy=1;beginTurn().finally(()=>busy=0)}}
-document.addEventListener('click',e=>{if(e.target.closest('button'))buzz(10)});const wl=()=>navigator.wakeLock?.request('screen').catch(()=>{});document.addEventListener('visibilitychange',()=>document.visibilityState==='visible'&&wl());wl();setInterval(()=>{if(code&&room&&document.visibilityState==='visible')updateDoc(pref(),{seen:Date.now()}).catch(()=>{})},5000);
+document.addEventListener('click',e=>{if(e.target.closest('button'))buzz(10)});const wl=()=>navigator.wakeLock?.request('screen').catch(()=>{});document.addEventListener('visibilitychange',()=>document.visibilityState==='visible'&&wl());wl();setInterval(()=>{if(code&&room&&document.visibilityState==='visible')updateDoc(pref(),{seen:sn()}).catch(()=>{})},8000);
 const mb=document.createElement('button');mb.id='mute';mb.textContent=muted?'🔇':'🔊';mb.onclick=()=>{muted=!muted;localStorage.mute=muted?'1':'0';mb.textContent=muted?'🔇':'🔊'};document.body.append(mb);const hb=document.createElement('button');hb.id='homebtn';hb.textContent='🏠';hb.onclick=()=>{if(confirm('Leave this game and go back to the game list?'))leave()};document.body.append(hb);
 setInterval(tick,250);
 
