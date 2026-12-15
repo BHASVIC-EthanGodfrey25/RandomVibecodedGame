@@ -58,10 +58,10 @@ function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1
 function match(g,w){g=norm(g);w=norm(w);if(!g)return false;return g===w||lev(g,w)<=(w.length<=4?0:w.length<=8?1:2)}
 
 // ---- room lifecycle
-function enter(c){code=c;localStorage.code=c;unsubs.forEach(u=>u());lastKey='';unsubs=[
+function enter(c){document.body.classList.add('inroom');code=c;localStorage.code=c;unsubs.forEach(u=>u());lastKey='';unsubs=[
   onSnapshot(rref(),s=>{if(!s.exists())return leave();room=s.data();render()}),
   onSnapshot(collection(db,'rooms',c,'players'),s=>{players=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.joinedAt-b.joinedAt);players.forEach(p=>{if(p.react&&p.react.at>(seenR[p.id]||0)){seenR[p.id]=p.react.at;if(Date.now()-p.react.at<4000&&p.id!==uid)floatE(p.react.e)}});render()}),onSnapshot(collection(db,'rooms',c,'guesses'),GL)]}
-function leave(){unsubs.forEach(u=>u());unsubs=[];room=null;code=null;delete localStorage.code;lastKey='';home()}
+function leave(){document.body.classList.remove('inroom');unsubs.forEach(u=>u());unsubs=[];room=null;code=null;delete localStorage.code;lastKey='';home()}
 const newPlayer=n=>({name:n,score:0,joinedAt:Date.now(),entries:[],locked:false});
 async function create(n,mode='charades'){const c=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');code=c;
   await setDoc(rref(),{hostId:uid,mode,phase:'lobby',round:0,config:{rounds:3,secs:60,cat:'mix',packs:Object.keys(DATASETS)},wheel:[],usedIdx:[],spin:null,turn:null});await setDoc(pref(),newPlayer(n));enter(c)}
@@ -98,7 +98,7 @@ const W=`<div class="wheel"><div class="ptr"></div><canvas id="wc" width="600" h
 const TM=`<div class="timer"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="54"/><circle id="ring" class="fg" cx="60" cy="60" r="54" stroke-dasharray="339.3" stroke-dashoffset="0"/></svg><b id="tm"></b></div>`;
 function drawWheel(list,lab=wn){const x=$('#wc').getContext('2d'),s=2*Math.PI/list.length,cols=['#ff4d8d','#7c5cff','#18c8b4','#ffb020','#4da3ff'];
   list.forEach((id,i)=>{x.beginPath();x.moveTo(300,300);x.arc(300,300,296,-Math.PI/2+i*s,-Math.PI/2+(i+1)*s);x.fillStyle=cols[i%5];x.fill();x.save();x.translate(300,300);x.rotate(-Math.PI/2+(i+.5)*s);x.fillStyle='#fff';x.font='bold 34px system-ui';x.textAlign='right';x.fillText(lab(id).slice(0,14),270,12);x.restore()})}
-function home(){app.innerHTML=`<h1>${APP_NAME}</h1><p class=sub>Charades. But with consequences.</p><input id=nm placeholder="Your name" maxlength=14 value="${esc(localStorage.name||'')}"><button class=mode data-m=charades>🎭 Charades</button><button class=mode data-m=pairs>👯 Charades Pairs</button><button class=mode data-m=fire>🔥 Ring of Fire</button><div class=card><input id=cd placeholder="ROOM CODE" maxlength=4 value="${esc((new URLSearchParams(location.search).get('join')||'').toUpperCase())}" style="text-transform:uppercase;text-align:center"><br><br><button class=alt id=jn>Join room</button></div><button class=alt id=hg>📖 Ring of Fire rules</button>`;
+function home(){app.innerHTML=`<h1>${APP_NAME}</h1><p class=sub>Pick a game</p><input id=nm placeholder="Your name" maxlength=14 value="${esc(localStorage.name||'')}"><button class=mode data-m=charades>🎭 Charades Shots</button><button class=mode data-m=pairs>👯 Charades Pairs</button><button class=mode data-m=fire>🔥 Ring of Fire</button><div class=card><input id=cd placeholder="ROOM CODE" maxlength=4 value="${esc((new URLSearchParams(location.search).get('join')||'').toUpperCase())}" style="text-transform:uppercase;text-align:center"><br><br><button class=alt id=jn>Join room</button></div><button class=alt id=hg>📖 Ring of Fire rules</button>`;
   const nm=()=>{const v=$('#nm').value.trim();if(!v)return toast('Enter your name');localStorage.name=v;return v};
   document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{const n=nm();n&&create(n,b.dataset.m)});on('#hg','click',showGuide);on('#jn','click',()=>{const n=nm();n&&join(n,$('#cd').value)})}
 const S={};
@@ -138,7 +138,7 @@ function tick(){if(!room)return;const now=Date.now(),t=room.turn,c=room.config;
     const sec=Math.ceil(left/1000);$('.timer')?.classList.toggle('urgent',sec<=5&&sec>0);if(sec>0&&sec<=5&&sec!==lastSec){lastSec=sec;buzz(40);SFX.tick()}if(!left&&lastSec!==0){lastSec=0;buzz(300);SFX.end()}const k=$('#cnt');if(k)k.textContent=`${Object.keys(t.results).length} of ${needed()} guessed`;if((!left||(needed()>0&&Object.keys(t.results).length>=needed()))&&!busy){busy=1;endTurn().finally(()=>busy=0)}}
   if(room.phase==='spinning'&&isHost()&&now>room.spin.at+3800&&!busy){busy=1;beginTurn().finally(()=>busy=0)}}
 document.addEventListener('click',e=>{if(e.target.closest('button'))buzz(10)});const wl=()=>navigator.wakeLock?.request('screen').catch(()=>{});document.addEventListener('visibilitychange',()=>document.visibilityState==='visible'&&wl());wl();setInterval(()=>{if(code&&room&&document.visibilityState==='visible')updateDoc(pref(),{seen:Date.now()}).catch(()=>{})},5000);
-const mb=document.createElement('button');mb.id='mute';mb.textContent=muted?'🔇':'🔊';mb.onclick=()=>{muted=!muted;localStorage.mute=muted?'1':'0';mb.textContent=muted?'🔇':'🔊'};document.body.append(mb);
+const mb=document.createElement('button');mb.id='mute';mb.textContent=muted?'🔇':'🔊';mb.onclick=()=>{muted=!muted;localStorage.mute=muted?'1':'0';mb.textContent=muted?'🔇':'🔊'};document.body.append(mb);const hb=document.createElement('button');hb.id='homebtn';hb.textContent='🏠';hb.onclick=()=>{if(confirm('Leave this game and go back to the game list?'))leave()};document.body.append(hb);
 setInterval(tick,250);
 
 signInAnonymously(auth).then(u=>{uid=u.user.uid;const jp=(new URLSearchParams(location.search).get('join')||'').toUpperCase();if(jp&&jp!==localStorage.code){delete localStorage.code;home();if(localStorage.name){join(localStorage.name,jp);history.replaceState(null,'',location.pathname)}return}if(!localStorage.code)return home();code=localStorage.code;getDoc(pref()).then(s=>s.exists()?enter(code):leave())}).catch(e=>{app.textContent='Firebase error: '+e.message});

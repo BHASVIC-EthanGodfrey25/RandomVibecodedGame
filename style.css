@@ -49,3 +49,5 @@ textarea{width:100%;border-radius:16px;padding:12px;font:inherit;margin-top:8px;
 .twist{background:linear-gradient(135deg,#ffb020,#ff4d8d);border-radius:16px;padding:10px;font-weight:800;box-shadow:0 0 24px #ffb02088}
 .emo{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.emo button{padding:8px;font-size:1.5rem}
 .fe{position:fixed;bottom:20px;font-size:2.4rem;z-index:90;pointer-events:none;animation:fl 2.4s ease-out forwards}@keyframes fl{to{transform:translateY(-70vh);opacity:0}}
+
+#homebtn{position:fixed;top:calc(8px + env(safe-area-inset-top));left:8px;width:44px;min-height:44px;padding:0;border-radius:50%;background:#ffffff22;box-shadow:none;z-index:50;display:none}.inroom #homebtn{display:block}
