@@ -40,3 +40,8 @@ button:active{transform:scale(.96)}button.alt{background:#ffffff1f;box-shadow:no
 .pk{display:inline-flex!important;align-items:center;gap:6px;margin:0!important;background:var(--card);padding:8px 12px;border-radius:99px;color:#fff!important}
 .pk input{width:auto;min-height:0;accent-color:var(--pk)}
 textarea{width:100%;border-radius:16px;padding:12px;font:inherit;margin-top:8px;border:2px solid transparent}
+
+.mode{font-size:1.15rem;padding:18px}
+.pcard{font-size:5rem;font-weight:900;background:#fff;color:#14102b;border-radius:18px;width:160px;margin:0 auto 12px;padding:14px}.pcard.red{color:#e11d48}
+#guide{position:fixed;inset:0;background:#0d0a24f5;overflow:auto;z-index:60;padding:20px}.gbox{max-width:480px;margin:0 auto;text-align:left}.gbox h1,.gbox p{text-align:center}
+#guide .row{gap:14px;align-items:flex-start;text-align:left}#guide .row>b{font-size:1.4rem;min-width:2.2rem}#guide .row span{flex:1}
