@@ -45,3 +45,7 @@ textarea{width:100%;border-radius:16px;padding:12px;font:inherit;margin-top:8px;
 .pcard{font-size:5rem;font-weight:900;background:#fff;color:#14102b;border-radius:18px;width:160px;margin:0 auto 12px;padding:14px}.pcard.red{color:#e11d48}
 #guide{position:fixed;inset:0;background:#0d0a24f5;overflow:auto;z-index:60;padding:20px}.gbox{max-width:480px;margin:0 auto;text-align:left}.gbox h1,.gbox p{text-align:center}
 #guide .row{gap:14px;align-items:flex-start;text-align:left}#guide .row>b{font-size:1.4rem;min-width:2.2rem}#guide .row span{flex:1}
+
+.twist{background:linear-gradient(135deg,#ffb020,#ff4d8d);border-radius:16px;padding:10px;font-weight:800;box-shadow:0 0 24px #ffb02088}
+.emo{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.emo button{padding:8px;font-size:1.5rem}
+.fe{position:fixed;bottom:20px;font-size:2.4rem;z-index:90;pointer-events:none;animation:fl 2.4s ease-out forwards}@keyframes fl{to{transform:translateY(-70vh);opacity:0}}
